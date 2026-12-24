@@ -1,0 +1,62 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  plugin:
+    name: mpv plugin (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            artifact: mpvsync-${{ github.ref_name }}-linux-x86_64.tar.gz
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact: mpvsync-${{ github.ref_name }}-windows-x86_64.zip
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build plugin
+        run: cargo build --release --locked --manifest-path mpvsync/Cargo.toml --target ${{ matrix.target }}
+
+      - name: Prepare Unix archive
+        if: matrix.os == 'ubuntu-latest'
+        run: |
+          mkdir -p dist/mpvsync
+          cp "mpvsync/target/${{ matrix.target }}/release/libmpvsync.so" dist/mpvsync/
+          cp README.md dist/mpvsync/
+          cp LICENSE dist/mpvsync/
+          tar -C dist -czf "${{ matrix.artifact }}" mpvsync
+
+      - name: Prepare Windows archive
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/mpvsync
+          $dll = Get-ChildItem "mpvsync/target/${{ matrix.target }}/release" -Filter "*.dll" | Select-Object -First 1
+          if (-not $dll) { throw "No Windows plugin DLL was produced" }
+          Copy-Item $dll.FullName "dist/mpvsync/mpvsync.dll"
+          Copy-Item README.md dist/mpvsync/
+          Copy-Item LICENSE dist/mpvsync/
+          Compress-Archive -Path dist/mpvsync -DestinationPath "${{ matrix.artifact }}"
+
+      - name: Upload release assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ matrix.artifact }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
