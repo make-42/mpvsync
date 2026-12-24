@@ -108,44 +108,65 @@ The DLL must match the architecture of your mpv installation. For example, use a
 
 ### Nix
 
-The repository root contains a `flake.nix` that packages the mpv plugin. Add it as a flake input:
+The flake provides the plugin as `packages.${system}.default` and as `mpvScripts.mpvsync` through `overlays.default` (`x86_64-linux` and `aarch64-linux`).
+
+Add it as a flake input:
 
 ```nix
 {
-  inputs.mpvsync.url = "github:ontake/mpvsync";
-
-  # In homeManagerModules or flake.nix outputs:
-  # mpvsync.packages.${system}.default
+  inputs.mpvsync = {
+    url = "github:make-42/mpvsync";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
 }
 ```
 
-Build the package directly from a checkout:
+The examples below use `inputs` as a module argument. Pass it with `specialArgs = { inherit inputs; };` for NixOS, or `extraSpecialArgs = { inherit inputs; };` for Home Manager.
 
-```sh
-nix build .#default
+#### NixOS
+
+```nix
+{ pkgs, inputs, ... }:
+{
+  nixpkgs.overlays = [ inputs.mpvsync.overlays.default ];
+
+  environment.systemPackages = [
+    (pkgs.mpv.override {
+      scripts = [ pkgs.mpvScripts.mpvsync ];
+    })
+  ];
+}
 ```
 
-The flake exposes the plugin package as `packages.${system}.default` and builds `libmpvsync.so` on Linux.
+#### Home Manager
 
-For a one-off installation, run:
+```nix
+{ pkgs, inputs, ... }:
+{
+  programs.mpv = {
+    enable = true;
+    scripts = [ inputs.mpvsync.packages.${pkgs.stdenv.hostPlatform.system}.default ];
+  };
+}
+```
+
+#### Without flakes
+
+From a checkout of this repository:
+
+```nix
+pkgs.mpv.override {
+  scripts = [ (pkgs.callPackage ./package.nix { }) ];
+}
+```
+
+#### Manual installation
 
 ```sh
 mkdir -p ~/.config/mpv/scripts
-cp "$(nix build --print-out-paths .#default)/lib/libmpvsync.so" \
+cp "$(nix build --no-link --print-out-paths github:make-42/mpvsync)/lib/libmpvsync.so" \
   ~/.config/mpv/scripts/mpvsync.so
 ```
-
-For a declarative Home Manager configuration, add the plugin to the files installed under the mpv script directory:
-
-```nix
-{ inputs, ... }:
-{
-  home.file.".config/mpv/scripts/mpvsync.so".source =
-    inputs.mpvsync.packages.${pkgs.system}.default + "/lib/libmpvsync.so";
-}
-```
-
-Replace `inputs.mpvsync` with your configured flake input name. Nix builds run on the configured system; use a Linux system for this package.
 
 ## Plugin configuration
 
